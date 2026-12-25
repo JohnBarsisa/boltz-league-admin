@@ -13,7 +13,7 @@ function tournamentSchedule(names,kickoff,venue){
  return matches;
 }
 function tournamentView(){
- const current=state.tournament?.name||'Season 6';
+ const current=programmeName();
  const history=(state.tournamentHistory||[]).slice().reverse();
  return '<section class="card"><h3>'+escape(current)+'</h3><p>'+state.matches.length+' fixtures in the current programme.</p></section>'+
  '<form class="card" id="tournamentForm"><h3>Start a tournament</h3><div class="grid">'+field('Tournament name','tName','')+field('Opening date','tDate','','date')+
@@ -40,11 +40,11 @@ document.addEventListener('submit',event=>{
  const automatic=$('tFormat').value==='Round robin';
  if(automatic&&names.length*(names.length-1)/2>150){say('This format supports up to 150 fixtures. Select fewer clubs or enter fixtures manually.');return;}
  if(!confirm('Prepare '+name+' and archive the current tournament when you publish?'))return;
- const previous=state.tournament?.name||'Season 6';
+ const previous=programmeName();
  (state.tournamentHistory??=[]).push({name:previous,revision});
  state.tournament={name,date,clubs:names};state.matches=automatic?tournamentSchedule(names,kickoff,venue):[];
  state.features[0]={...state.features[0],title:name,description:names.length+' clubs · '+date};
- matchId=state.matches[0]?.id;changed();render();say('Tournament prepared. Publish changes to open it in the match centre.');
+ matchId=state.matches[0]?.id;eventSide=null;editEvent=null;changed();render();say('Tournament prepared. Publish changes to open it in the match centre.');
 });
 document.addEventListener('click',async event=>{
  const b=event.target.closest('[data-archive-rev]');if(!b||role!=='owner')return;

@@ -22,6 +22,10 @@ const sectionTabs={teams:'Teams & squads',fixtures:'Fixtures',live:'Live matches
 const tabs=[...Object.values(sectionTabs),'Homepage','Navigation','Appearance','Tournaments'];
 let state,revision,dirty=false,busy=false,restoreSeasonStart=false,tab=sectionTabs[query.get('section')] || (query.has('match')?'Live matches':tabs[0]),club='Foxes',matchId,feature=0,eventSide,editEvent;
 window.boltzRefDirty=()=>dirty;
+const programmeName=()=>{
+ const n=state?.tournament?.name;
+ return n&&!/^season 6\.?$/i.test(n)?n:'Season 26';
+};
 const say=v=>$('feedback').textContent=v;
 const match=()=>state.matches.find(m=>m.id===matchId);
 const base='https://boltz-league-matchday.jpiyady.chatgpt.site';
@@ -32,15 +36,15 @@ const select=(label,id,items,value)=>'<label>'+label+'<select id="'+id+'">'+opts
 const chooseClub=n=>n.replace(/ FC$/,'');
 function changed(){restoreSeasonStart=false;dirty=true;notifyParent({type:'boltz-ref-dirty',dirty:true});$('revision').textContent='Unpublished changes';$('publish').disabled=busy}
 function render(){
- document.querySelector('.toolbar strong').textContent=state.tournament?.name||'Season 6';
+ document.querySelector('.toolbar strong').textContent=programmeName();
  $('tabs').innerHTML=(role==='owner'?tabs:Object.values(sectionTabs)).map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'on':'')+'">'+t+'</button>').join('');
  $('workspace').innerHTML='<h2>'+tab+'</h2>'+({'Live matches':matchView,Fixtures:fixtureView,'Teams & squads':clubView,'Database control':databaseView,Homepage:featureView,Navigation:menuView,Appearance:presentationView,Tournaments:tournamentView}[tab]());
  if($('assist')) $('assist').closest('label').hidden=$('type').value!=='goal';
 }
-function uploadControl(path){return '<img class="art" src="'+escape(base+path)+'" alt="Current artwork"><label>Replace artwork<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="hint">JPEG, PNG or WebP, up to 3 MB. Publish to display it in the match centre.</p>'}
+function uploadControl(path){if(path==='/assets/lineup-campaign.webp')path='https://boltzleague.github.io/assets/boltz-night.webp';else if(path.startsWith('/assets/'))path='https://boltzleague.github.io'+path;else path=base+path;return '<img class="art" src="'+escape(path)+'" alt="Current artwork"><label>Replace artwork<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="hint">JPEG, PNG or WebP, up to 3 MB. Publish to display it in the match centre.</p>'}
 function sceneEditor(c){
  const media=c.scene||{};
- return '<section class="card"><h3>Season 6 player film</h3><p>'+escape(sceneBriefs[club]||'Upload a selected player in the team kit.')+'</p><p>Frame one selected club player in their own kit, with boots and one football visible. Upload a short muted MP4 and a still of the same player.</p>'+
+ return '<section class="card"><h3>Club player film</h3><p>'+escape(sceneBriefs[club]||'Upload a selected player in the team kit.')+'</p><p>Frame one selected club player in their own kit, with boots and one football visible. Upload a short muted MP4 and a still of the same player.</p>'+
  field('Selected player','scenePlayer',media.player||'')+
  '<label>Player still<input type="file" data-scene="poster" accept="image/jpeg,image/png,image/webp"></label>'+
  '<label>Player clip<input type="file" data-scene="clip" accept="video/mp4"></label>'+
@@ -70,7 +74,7 @@ function clubView() {
 }
 function databaseView() {
  const playerCount=Object.values(state.clubs).reduce((sum,c)=>sum+c.players.length,0);
- return '<section class="card"><h3>Season 6 records</h3><p>'+state.matches.length+' fixtures · '+playerCount+' registered players · revision '+revision+'</p>'+
+ return '<section class="card"><h3>'+escape(programmeName())+' records</h3><p>'+state.matches.length+' fixtures · '+playerCount+' registered players · revision '+revision+'</p>'+
    '<div class="row"><button id="dbSave">Save changes</button><button id="reloadRecords">Reload published records</button></div></section>'+
    '<section class="card"><h3>Reset season data</h3><p>Restore the opening Season 26 fixture schedule and clear its scores, statuses, events and lineups. Squads, club profiles and other season archives are kept. The reset is only applied when you publish.</p>'+
    '<button id="resetSeason" class="danger">Reset season data</button></section>';
@@ -106,7 +110,7 @@ document.addEventListener('submit', async e=>{
   if(Object.keys(state.clubs).some(n=>collator.compare(n,name)===0)){say('That team is already registered.');return}
   if(Object.keys(state.clubs).length>=64){say('The season has reached its team limit.');return}
   const saveNow=!dirty;
-  state.clubs[name]={title:name+' FC',bio:'Season 6 squad.',kit:'Unconfirmed',image:'/assets/hero.webp',players:[]};
+  state.clubs[name]={title:name+' FC',bio:programmeName()+' squad.',kit:'Unconfirmed',image:'/assets/hero.webp',players:[]};
   club=name;editingPlayer=null;changed();render();
   if(saveNow)await publishDraft();else say('Team added to draft. Publish to share it.');
   $('rosterInput')?.focus();return;
@@ -131,6 +135,13 @@ function fixtureActions() {
 function fixturePicker(m,label='Fixture'){
  return '<label>'+label+'<select id="fixture">'+state.matches.map(x=>'<option value="'+escape(x.id)+'" '+(m===x?'selected':'')+'>'+escape(x.round+' · '+x.kickoff+' · '+x.home+' v '+x.away+' · '+x.status)+'</option>').join('')+'</select></label>';
 }
+function setMatchStatus(m,next){
+ if(m.status===next)return;
+ if(next==='live'){m.startedAt=new Date().toISOString();delete m.finishedAt}
+ if(next==='completed')m.finishedAt=new Date().toISOString();
+ if(next==='scheduled'){delete m.startedAt;delete m.finishedAt}
+ m.status=next;
+}
 function fixtureView(){
  const m=match();if(!m)return '<button id="newMatch">Add fixture</button>';
  const clubs=Object.keys(state.clubs).map(n=>n+' FC').sort(collator.compare);
@@ -139,7 +150,7 @@ function fixtureView(){
 function matchView(){const m=match();if(!m)return '<button id="newMatch">Add fixture</button>';
  const sides=[m.home,m.away];if(!sides.includes(eventSide))eventSide=m.home;
  const e=m.events.find(x=>x.id===editEvent)||{team:eventSide,minute:'',player:'',assist:'',type:'goal'};
- return fixturePicker(m,'Match to edit')+'<section class="card"><div class="row"><h3>'+escape(m.home+' v '+m.away)+'</h3><span class="score">'+(m.status==='scheduled'?'—':score(m))+'</span></div><p>'+escape(m.round+' · '+m.kickoff+' · '+m.venue+' · '+m.status)+'</p>'+(m.status==='completed'?'':'<button id="matchClock">'+(m.status==='scheduled'?'Start match':'Finish match')+' &amp; publish</button>')+'</section><div class="card"><h3>Match timeline</h3><ol class="events">'+m.events.map(x=>'<li>'+escape([x.minute===''?'':x.minute+'′',eventIcons[x.type]+' '+x.type,x.team,x.player,x.assist?'assist '+x.assist:''].filter(Boolean).join(' · '))+' <button data-edit="'+escape(x.id)+'">Edit</button><button data-remove="'+escape(x.id)+'">Remove</button></li>').join('')+'</ol><div class="grid">'+'<label>Event<select id="type">'+Object.entries(eventIcons).map(([value,icon])=>'<option value="'+value+'" '+(value===e.type?'selected':'')+'>'+icon+' '+value+'</option>').join('')+'</select></label>'+select('Club','eventSide',sides,eventSide)+field('Minute (optional)','minute',e.minute,'number')+'<label>Player<input maxlength="70" id="player" list="rosterNames" value="'+escape(e.player)+'"></label><label>Assist (optional)<input id="assist" list="rosterNames" value="'+escape(e.assist)+'"></label></div><datalist id="rosterNames">'+opts(players(eventSide),'')+'</datalist><button id="addEvent">'+(editEvent?'Update event':'Add event')+'</button></div><div class="card" id="startingLineups"><h3>Starting lineups</h3><div class="grid">'+sides.map((n,i)=>'<div><h4>'+escape(n)+'</h4>'+select('Formation','shape-'+i,['Unannounced','2-3-1','3-2-1','2-2-1','2-1-1','4-3-3','4-4-2','3-5-2','4-2-3-1'],m.formations?.[n]||'Unannounced')+'<p class="hint">Drag a jersey or focus it and use the arrow keys to position a player.</p>'+shirtPitch(n,pitchPoints(m.lineups[n]||[],m.formations?.[n],m.positions?.[n]),escape,i)+'<label>Starter name<input id="starter-'+i+'" maxlength="70"></label><button type="button" data-starter="'+i+'">Add starter</button>'+[...new Set([...players(n),...(m.lineups[n]||[])])].map(v=>'<label class="check"><input type="checkbox" data-line="'+i+'" value="'+escape(v)+'" '+((m.lineups[n]||[]).includes(v)?'checked':'')+'>'+escape(v)+'</label>').join('')+(!players(n).length?'':'')+'</div>').join('')+'</div></div>'}
+ return fixturePicker(m,'Match to edit')+'<section class="card"><div class="row"><h3>'+escape(m.home+' v '+m.away)+'</h3><span class="score">'+(m.status==='scheduled'?'—':score(m))+'</span></div><p>'+escape(m.round+' · '+m.kickoff+' · '+m.venue+' · '+m.status)+'</p>'+(m.status==='completed'?'':'<button id="matchClock">'+(m.status==='scheduled'?'Start match':'Finish match')+' &amp; publish</button>')+'</section><div class="card"><h3>Match timeline</h3><ol class="events">'+m.events.map(x=>'<li>'+escape([x.minute===''?'':x.minute+'′',eventIcons[x.type]+' '+x.type,x.team,x.player,x.assist?'assist '+x.assist:''].filter(Boolean).join(' · '))+' <button data-edit="'+escape(x.id)+'">Edit</button><button data-remove="'+escape(x.id)+'">Remove</button></li>').join('')+'</ol><div class="grid">'+'<label>Event<select id="type">'+Object.entries(eventIcons).map(([value,icon])=>'<option value="'+value+'" '+(value===e.type?'selected':'')+'>'+icon+' '+value+'</option>').join('')+'</select></label>'+select('Club','eventSide',sides,eventSide)+field('Minute (optional)','minute',e.minute,'number')+'<label>Player<input maxlength="70" id="player" list="rosterNames" value="'+escape(e.player)+'"></label><label>Assist (optional)<input id="assist" list="rosterNames" value="'+escape(e.assist)+'"></label></div><datalist id="rosterNames">'+opts(players(eventSide),'')+'</datalist><button id="addEvent">'+(editEvent?'Update event':'Add event')+'</button></div><div class="card" id="startingLineups"><h3>Starting lineups</h3><div class="grid">'+sides.map((n,i)=>'<div><h4>'+escape(n)+'</h4>'+select('Formation','shape-'+i,['Unannounced','2-3-2','3-2-2','2-2-3','2-3-1','3-2-1','2-2-1','2-1-1','4-3-3','4-4-2','3-5-2','4-2-3-1'],m.formations?.[n]||'Unannounced')+'<p class="hint">Drag a jersey or focus it and use the arrow keys to position a player.</p>'+shirtPitch(n,pitchPoints(m.lineups[n]||[],m.formations?.[n],m.positions?.[n]),escape,i)+'<label>Starter name<input id="starter-'+i+'" maxlength="70"></label><button type="button" data-starter="'+i+'">Add starter</button>'+[...new Set([...players(n),...(m.lineups[n]||[])])].map(v=>'<label class="check"><input type="checkbox" data-line="'+i+'" value="'+escape(v)+'" '+((m.lineups[n]||[]).includes(v)?'checked':'')+'>'+escape(v)+'</label>').join('')+(!players(n).length?'':'')+'</div>').join('')+'</div></div>'}
 function capture(el){
  if(role==='owner'&&tab==='Appearance'){
   const key=el.dataset.presentation||el.id;
@@ -156,7 +167,8 @@ function capture(el){
  else if(tab==='Teams & squads'&&['title','kit','bio','players'].includes(k))state.clubs[club][k]=k==='players'?v.split('\n').map(n=>n.trim()).filter(Boolean):v;
  else if(['Fixtures','Live matches'].includes(tab)&&['home','away','round','kickoff','venue','status','stream'].includes(k)){
   const m=match();if(['home','away'].includes(k)&&v!==m[k]){if(m.status!=='scheduled'||m.events.length||Object.values(m.lineups).some(a=>a.length)||Object.keys(m.formations||{}).length||Object.keys(m.positions||{}).length){say('Clubs can change only on a scheduled fixture with no events or lineup setup.');el.value=m[k];return}if(v===m[k==='home'?'away':'home']){say('Choose two different clubs.');el.value=m[k];return}}
-  if(k==='status'&&v==='scheduled'&&m.events.length){say('A match with events must be live or completed.');el.value=m.status;return}m[k]=v;
+  if(k==='status'&&v==='scheduled'&&m.events.length){say('A match with events must be live or completed.');el.value=m.status;return}
+  if(k==='status')setMatchStatus(m,v);else m[k]=v;
  }else return;
  changed();
 }
@@ -178,7 +190,7 @@ document.addEventListener('change',async e=>{const el=e.target,v=el.value;
  if(el.id==='upload'&&el.files[0]){
  const target=tab==='Homepage'?state.features[feature]:state.clubs[club];try{const file=el.files[0];if(file.size>3145728)throw Error('Choose a file under 3 MB.');const r=await deskFetch('api/upload',{method:'POST',body:file});const d=await r.json();if(!r.ok)throw Error(d.error);target.image=d.path;changed();render();say('Image uploaded. Publish changes to use it.')}catch(err){say(err.message)}return}
  if(el.id==='type'){$('assist').closest('label').hidden=v!=='goal';if(v!=='goal')$('assist').value='';return}
- if(el.id==='club'){club=v;editingPlayer=null;}else if(el.id==='feature')feature=v==='Season 26'?0:1;else if(el.id==='fixture'){matchId=v;editEvent=null;eventSide=null}else if(el.id==='eventSide'){eventSide=v;$('rosterNames').innerHTML=opts(players(v),'');return}
+ if(el.id==='club'){club=v;editingPlayer=null;}else if(el.id==='feature')feature=v==='Season 26'?0:1;else if(el.id==='fixture'){matchId=v;editEvent=null;eventSide=null}else if(el.id==='eventSide'){eventSide=v;$('player').value='';$('assist').value='';$('rosterNames').innerHTML=opts(players(v),'');return}
  else if(el.dataset.line!==undefined){const m=match(),side=[m.home,m.away][+el.dataset.line],a=m.lineups[side]||[];if(el.checked&&a.length===11){el.checked=false;say('Select up to eleven starters.');return}if(!el.checked && m.positions?.[side])m.positions[side]=m.positions[side].filter(p=>p.name!==v);m.lineups[side]=el.checked?[...a,v]:a.filter(n=>n!==v);changed()}
  else if(el.tagName==='SELECT'){capture(el);if(!['status','home','away'].includes(el.id))return}else return;
  render();
@@ -192,13 +204,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.id==='matchClock'){
   const m=match();
   if(!m||m.status==='completed')return;
-  m.status=m.status==='scheduled'?'live':'completed';changed();render();await publishDraft();return;
+  if(m.status==='live'&&!confirm('Publish the final score and close this match?'))return;
+  setMatchStatus(m,m.status==='scheduled'?'live':'completed');changed();render();await publishDraft();return;
  }
  if(b.id==='reloadRecords'){
   if(dirty&&!confirm('Discard these unpublished changes and reload the last saved records?'))return;
   try{await start();say('Loaded published records.')}catch(err){say(err.message)}return;
  }
  if(b.id==='resetSeason'){
+  if(programmeName()!=='Season 26'){say('Reset is available for Season 26 only.');return}
   if(dirty){say('Save or discard the current draft before staging a reset.');return}
   if(prompt('Restore the Season 26 opening fixtures and clear match activity? Squads and club details stay intact. Type RESET SEASON to stage this change.')!=='RESET SEASON')return;
   changed();restoreSeasonStart=true;
@@ -220,8 +234,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   return;
  }
  if(b.id==='clearScene'){delete state.clubs[club].scene;changed();render();return}
- if(b.dataset.tab){tab=b.dataset.tab;editingPlayer=null;editEvent=null;say('');render();return}
- if(b.id==='newMatch'){if(state.matches.length>=150){say('Season fixture limit reached.');return}const m={id:crypto.randomUUID(),round:'Round 1',kickoff:'13:00',venue:'Pitch 1',home:'Stacey FC',away:'Foxes FC',status:'scheduled',events:[],lineups:{},stream:''};state.matches.push(m);matchId=m.id;tab='Fixtures';changed();render();return}
+ if(b.dataset.tab){switchTool(b.dataset.tab);return}
+ if(b.id==='newMatch'){if(state.matches.length>=150){say('Season fixture limit reached.');return}const pool=state.tournament?.clubs||Object.keys(state.clubs);const m={id:crypto.randomUUID(),round:'Round 1',kickoff:'13:00',venue:'Pitch 1',home:pool[0]+' FC',away:pool[1]+' FC',status:'scheduled',events:[],lineups:{},stream:''};state.matches.push(m);matchId=m.id;tab='Fixtures';changed();render();return}
  if(b.dataset.remove){match().events=match().events.filter(x=>x.id!==b.dataset.remove);editEvent=null;changed();render();return}
  if(b.dataset.edit){editEvent=b.dataset.edit;eventSide=match().events.find(x=>x.id===editEvent).team;render();$('player').focus();return}
  if(b.id==='addEvent'){const m=match();if(m.status==='scheduled'){say('Set the fixture to live before logging an event.');return}
@@ -238,13 +252,20 @@ async function publishDraft(){
   const payload=resetting?{revision,restoreSeasonStart:true}:{revision,state};
   const r=await deskFetch('api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to save.');
+  if(!Number.isSafeInteger(d.revision)||d.revision!==revision+1)throw Error('Unconfirmed save. Reload published records before retrying.');
+  const check=await deskFetch('api/state',{cache:'no-store'});
+  if(!check.ok)throw Error('Save sent. Reconnect and check the published revision before editing.');
+  const fresh=await check.json();
+  if(fresh.revision!==d.revision||!fresh.state||(!resetting&&JSON.stringify(fresh.state)!==JSON.stringify(state))){
+   throw Error('The published record differs from this draft. Compare the latest revision before continuing.');
+  }
   revision=d.revision;dirty=false;restoreSeasonStart=false;
   if(resetting){await start();say('Opening fixtures restored. All squads and club information were kept.');return;}
   notifyParent({type:'boltz-ref-dirty',dirty:false});notifyParent({type:'boltz-ref-published',revision});
-  $('revision').textContent='Published · revision '+revision;
+  $('revision').textContent='Verified published · revision '+revision;
   if(tab==='Database control')render();
   say('Saved to the match centre.');
- }catch(err){say(err.message)}
+ }catch(err){$('revision').textContent='Save unverified · draft retained';say(err.message)}
  finally{busy=false;$('publish').disabled=!dirty;document.querySelector('.layout').inert=false}
 }
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
@@ -264,11 +285,11 @@ async function start(){
    const access=await deskFetch('api/access').then(r=>r.json());
    role=access.role;
    if(role==='guest'){lockDesk();return}
-   const response=await deskFetch('api/state');
+   const response=await deskFetch('api/state',{cache:'no-store'});
    if(!response.ok)throw Error('Unable to load the season.');
    publication=await response.json();
  }
- if(role==='owner' && tabs.includes(query.get('tool')))tab=query.get('tool');
+ if(role==='owner' && !state && tabs.includes(query.get('tool')))tab=query.get('tool');
  if(role!=='owner'&&!Object.values(sectionTabs).includes(tab))tab=sectionTabs.teams;
  state=publication.state;revision=publication.revision;dirty=false;restoreSeasonStart=false;
  notifyParent({type:'boltz-ref-dirty',dirty:false});$('publish').disabled=true;
@@ -277,20 +298,24 @@ async function start(){
  $('publish').hidden=false;$('signout').hidden=embedded||role!=='referee';$('revision').textContent=(role==='owner'?'Owner':'Referee')+' · revision '+revision;say('');render();
 }
 $('signout').onclick=async()=>{if(dirty&&!confirm('Discard unpublished changes and lock?'))return;const r=await deskFetch('api/logout',{method:'POST'});if(r.ok){dirty=false;location.reload()}};
+function switchTool(name){
+ if(!state||busy||!tabs.includes(name)||role!=='owner'&&!Object.values(sectionTabs).includes(name))return;
+ tab=name;editingPlayer=null;editEvent=null;eventSide=null;say('');render();
+}
+if(embedded)window.boltzOpenSection=name=>{
+ if(!state){query.set('tool',name);start().catch(e=>say(e.message));return}
+ switchTool(name);
+};
 start().catch(e=>say(e.message));
 const shirtColours = {Stacey:'#8dc9ef', Angels:'#fafafa', CityMen:'#c42c35', Infinity:'#234eac', Foxes:'#e27419', Darkfang:'#292e35', Typhoon:'#257457'};
 function pitchPoints(names, formation, saved = []) {
-  const counts = formation ? [1,...formation.split('-').map(Number)] : [1,2,3,2,3];
-  const rows = [];
-  let used = 0;
-  for (const count of counts) {
-    const row = names.slice(used, used + count);
-    if (row.length) rows.push(row);
-    used += count;
-  }
-  if (used < names.length) rows.push(names.slice(used));
-  return rows.flatMap((row,r) => row.map((name,i) => saved.find(p=>p.name===name) ||
-    {name, x:100*(i+1)/(row.length+1), y:rows.length===1?50:85-r*70/(rows.length-1)}));
+ const seven=names.length===7&&(!formation||formation.split('-').map(Number).reduce((a,b)=>a+b,0)===7);
+ const counts=seven?(formation?formation.split('-').map(Number):[2,3,2]):(formation?[1,...formation.split('-').map(Number)]:[1,2,3,2,3]);
+ const rows=[];let used=0;
+ for(const count of counts){const row=names.slice(used,used+count);if(row.length)rows.push(row);used+=count}
+ if(used<names.length)rows.push(names.slice(used));
+ return rows.flatMap((row,r)=>row.map((name,i)=>saved?.find(p=>p.name===name)||
+  {name,x:100*(i+1)/(row.length+1),y:seven?[22,49,72][Math.min(r,2)]:(rows.length===1?50:85-r*70/(rows.length-1))}));
 }
 function shirtPitch(team, points, encode, editSide) {
   const editable = editSide !== undefined;
@@ -298,6 +323,7 @@ function shirtPitch(team, points, encode, editSide) {
   const shirt = '<svg viewBox="0 0 64 52" aria-hidden="true"><path d="M21 4 8 9 2 24 13 29 17 22 16 48 48 48 47 22 51 29 62 24 56 9 43 4Q32 14 21 4Z" fill="currentColor" stroke="#dee8ee" stroke-width="2"/><path d="M22 5Q32 17 42 5" fill="none" stroke="#66717a" stroke-width="2"/></svg>';
   return '<div class="jerseyPitch" style="--shirt:'+ (shirtColours[team.replace(/ FC$/,'')]||'#788bb7')+'">'+
     points.map(({name,x,y},i)=>'<'+tag+' class="jersey" '+(editable?'type="button" data-position="'+editSide+'" data-index="'+i+'" aria-label="Move '+encode(name)+'"':'')+' style="left:'+x+'%;top:'+y+'%">'+shirt+'<b>'+encode(name)+'</b></'+tag+'>').join('')+
+    (points.length===7?'<span class="jersey keeperPlaceholder" style="left:50%;top:89%" aria-label="Goalkeeper placeholder">'+shirt+'<b>GK</b></span>':'')+
     (points.length?'':'<span class="pitchEmpty">Lineup pending</span>')+'</div>';
 }
 document.addEventListener('click', e=>{

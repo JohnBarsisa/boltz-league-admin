@@ -48,3 +48,35 @@ try{
  await call('/referee/api/logout','POST',{},a);assert.equal((await call('/referee/api/ref-state','GET',undefined,a)).status,401);assert.equal((await call('/referee/api/ref-state','GET',undefined,b)).status,200);
  h.database.prepare('UPDATE ref_sessions SET expires=0').run();assert.equal((await call('/referee/api/ref-state','GET',undefined,b)).status,401);report('logout and expiry reject sessions without affecting other active sessions');
 }finally{h.close();fs.rmSync(folder,{recursive:true,force:true})}
+
+// Exercise the owner-only operations in a separate in-memory worker.
+// No requests or test identities leave the harness.
+h=createHarness(seed);
+try{
+ const studio='https://boltz-league-studio.jpiyady.chatgpt.site';
+ async function owner(route,payload,authorized=true){
+  const headers={'Origin':studio,'X-Boltz-Owner':'dashboard','Content-Type':'application/json'};
+  if(authorized)headers['oai-authenticated-user-email']=h.env.EDITOR_EMAIL;
+  const req=new Request(studio+route,{headers,method:payload?'PUT':'GET',body:payload?JSON.stringify(payload):undefined});
+  const res=await h.worker.fetch(req,h.env);
+  return {status:res.status,data:await res.json()};
+ }
+ assert.equal((await owner('/api/state',null,false)).status,403);
+ const {data:original}=await owner('/api/state');
+ const updated=structuredClone(original);
+ updated.state.features[0].title='Matchday in the test league';
+ const fixture=updated.state.matches[0];
+ fixture.status='live';fixture.startedAt=new Date().toISOString();
+ fixture.formations={[fixture.home]:'3-2-2'};
+ const response=await owner('/api/state',updated);
+ assert.equal(response.status,200,JSON.stringify(response.data));
+ assert.equal(response.data.revision,original.revision+1);
+ const saved=(await owner('/api/state')).data;
+ assert.deepEqual(saved.state,updated.state);
+ assert.deepEqual((await call('/api/league')).body.state,saved.state);
+ assert.equal((await owner('/api/state',original)).status,409);
+ const history='/api/history?revision='+original.revision;
+ assert.equal((await owner(history,null,false)).status,403);
+ assert.deepEqual((await owner(history)).data.state,original.state);
+ report('owner edits, publication read-back, public visibility, stale revision protection and private history');
+}finally{h.close()}

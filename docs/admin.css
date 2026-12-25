@@ -101,3 +101,38 @@ footer { width: var(--shell); margin: 1rem auto; color: var(--sub); font-size: .
   a.tile:hover { transform: none; }
 }
 #desk{width:100%;height:700px;border:0;background:#f3f5f8}#editor[hidden]{display:none}#status{font-weight:650}#fallback{font-size:.9rem}
+.mast {background:#060e21;border:none}
+.mast nav {gap:22px}
+.hero {min-height:286px;align-content:center;border-radius:17px}
+.hero:before {background-position:50% 30%}
+.hero h1 {max-width:none;margin-top:.5rem;font-size:clamp(3rem,6.1vw,5rem);text-transform:uppercase;transform:skew(-6deg);transform-origin:left}
+.hero button {border-radius:8px;font-size:15px;padding:.7rem 1rem}
+.connection,.summaryTitle {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.connection {background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 18px;margin-top:14px}
+#status,#feed {font-size:14px;margin:0}
+#feed {color:var(--sub);margin-top:10px}
+#fallback {font-weight:bold}
+.summaryTitle {margin-bottom:12px}
+#refresh {border-radius:7px;border:1px solid var(--border);background:var(--panel);color:inherit;cursor:pointer;font-weight:650;font-size:14px;padding:8px 16px}
+.metrics {border-radius:14px}
+.metrics strong {overflow-wrap:anywhere}
+.tile {border-radius:12px;padding:18px 20px;gap:8px}
+.tile .symbol {display:grid;place-items:center;color:var(--night);width:36px;height:36px;border-radius:10px;background:var(--gold)}
+.tile svg {width:21px;height:21px}
+.tile h3 {margin:0}
+a.tile:after {content:none}
+.tile.isSelected {box-shadow:inset 4px 0 var(--gold)}
+#editor {scroll-margin:16px}
+#desk {border-radius:10px}
+@media(max-width:730px){
+ .hero {min-height:0;padding-top:39vw}
+ .hero:before {background-size:cover;background-position:center top}
+ .hero h1 {margin:6px 0}
+ .hero p {font-size:15px}
+ .metrics,.tiles {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metrics>* {padding:14px}
+ .tile {padding:13px}
+ .tile h3 {font-size:21px}
+ .tile p {font-size:14px}
+ .mast nav {gap:12px}
+}
